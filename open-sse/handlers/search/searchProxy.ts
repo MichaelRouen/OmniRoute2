@@ -347,8 +347,13 @@ async function callProvider(p: ExecuteProviderFetchParams): Promise<ProviderFetc
     if (!response.ok) {
       const errorText = await readResponseTextWithinCap(response, SEARCH_MAX_BODY_BYTES);
       clearTimeout(timer);
+      // An upstream may echo the key it rejected, so only the redacted text is logged.
+      const safeErrorText = sanitizeErrorMessage(errorText);
       if (log) {
-        log.error("SEARCH", `${config.id} error ${response.status}: ${errorText.slice(0, 200)}`);
+        log.error(
+          "SEARCH",
+          `${config.id} error ${response.status}: ${safeErrorText.slice(0, 200)}`
+        );
       }
       if (config.honorRetryAfter && KEYLESS_WAIT_STATUSES.has(response.status)) {
         noteRateLimit(config.id, response.headers.get("Retry-After"));
@@ -360,7 +365,7 @@ async function callProvider(p: ExecuteProviderFetchParams): Promise<ProviderFetc
       logCall({
         status: response.status,
         duration: Date.now() - startTime,
-        error: errorText.slice(0, 500),
+        error: safeErrorText.slice(0, 500),
       });
       await emitEvent("error", response.status);
       return {

@@ -51,6 +51,8 @@ import * as fastcrwSearch from "./search/fastcrwSearch.ts";
 import * as apiserpentSearch from "./search/apiserpentSearch.ts";
 import * as dataforseoSearch from "./search/dataforseoSearch.ts";
 import { DESEARCH_SEARCH_PROVIDER_ID } from "../config/desearch.ts";
+import * as olostepSearch from "./search/olostepSearch.ts";
+import { OLOSTEP_SEARCH_PROVIDER_ID } from "../config/olostep.ts";
 import { AIMLAPI_SEARCH_PROVIDER_ID } from "../config/aimlapiToolbox.ts";
 import {
   buildAimlapiSearchRequest,
@@ -819,6 +821,7 @@ const requestBuilders: Record<string, SearchRequestBuilder> = {
   "deepseek-search": deepseekSearch.buildDeepSeekSearchRequest,
   "keenable-search": keenableSearch.buildKeenableSearchRequest,
   [DESEARCH_SEARCH_PROVIDER_ID]: desearchSearch.buildDesearchSearchRequest,
+  [OLOSTEP_SEARCH_PROVIDER_ID]: olostepSearch.buildOlostepSearchRequest,
   [AIMLAPI_SEARCH_PROVIDER_ID]: buildAimlapiSearchRequest,
   "serpsearch-search": serpsearchSearch.buildSerpsearchSearchRequest,
   outcrawl: outcrawlSearch.buildOutcrawlSearchRequest,
@@ -1482,6 +1485,8 @@ const responseNormalizers: Record<string, SearchResponseNormalizer> = {
     keenableSearch.normalizeKeenableSearchResponse(data, makeResult, domainFilter),
   [DESEARCH_SEARCH_PROVIDER_ID]: (data, _query, _searchType, domainFilter) =>
     desearchSearch.normalizeDesearchSearchResponse(data, makeResult, domainFilter),
+  [OLOSTEP_SEARCH_PROVIDER_ID]: (data, _query, _searchType, domainFilter) =>
+    olostepSearch.normalizeOlostepSearchResponse(data, makeResult, domainFilter),
   [AIMLAPI_SEARCH_PROVIDER_ID]: (data) => normalizeAimlapiSearchResponse(data, makeResult),
   "serpsearch-search": withDomainFilter(serpsearchSearch.normalizeSerpsearchSearchResponse),
   outcrawl: withDomainFilter(outcrawlSearch.normalizeOutcrawlSearchResponse),
