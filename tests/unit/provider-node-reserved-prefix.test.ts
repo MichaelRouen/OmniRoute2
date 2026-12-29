@@ -321,7 +321,8 @@ test("shared set size includes live REGISTRY and retired Designer + Felo + Qwen 
   // retired: their ids and aliases are tombstones in RUNTIME_RETIRED_PROVIDER_IDS. Only
   // "clarifai" and "playht" were not reserved before (609 → 611).
   // EU-Jev, AI SENSE, FastGPT Cloud, iAsk and AkashML register id == alias (611 → 616).
-  assert.equal(RESERVED_PREFIX_COUNT, 616);
+  // Anubis Router reserves its ID and the distinct alias "anubis" (+2: 616 → 618).
+  assert.equal(RESERVED_PREFIX_COUNT, 618);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("renderhour"), true);
   for (const id of [
     "clarifai",
@@ -343,6 +344,8 @@ test("shared set size includes live REGISTRY and retired Designer + Felo + Qwen 
   assert.equal(isReservedProviderPrefix(" TASW "), true);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("lunaroute"), true);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("lr"), true);
+  assert.equal(RESERVED_PROVIDER_PREFIXES.has("anubis-router"), true);
+  assert.equal(RESERVED_PROVIDER_PREFIXES.has("anubis"), true);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("mistral-vibe"), true);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("mvibe"), true);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("rosebud"), true);
