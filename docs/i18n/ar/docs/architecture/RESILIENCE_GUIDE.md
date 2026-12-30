@@ -10,6 +10,8 @@
 
 > المصدر: [diagrams/resilience-3layers.mmd](../diagrams/resilience-3layers.mmd)
 
+<!-- -->
+
 > **أسبقية Env-vs-dashboard لتبديل المرونة.** تقوم خاصية تبديل مرونة الاشتراك المصنفة من البيئة — `QUOTA_PREFLIGHT_CUTOFF_ENABLED`, `PROVIDER_COOLDOWN_ENABLED`, `STREAM_RECOVERY_ENABLED`, `STREAM_RECOVERY_MIDSTREAM_ENABLED`, `STREAM_THROUGHPUT_WATCHDOG_ENABLED` — بتوفير _default_ (`DEFAULT_RESILIENCE_SETTINGS`, `src/lib/resilience/settings.ts`). استمرت القيمة المنطقية في `resilienceSettings` (Dashboard →** إعدادات مرونة →** / `PATCH /api/resilience`، المخزن في `key_value`) يفوز على قيمة env: التطبيع (`toBoolean`، `src/lib/resilience/settings/normalize.ts`) يحافظ على القيمة المنطقية المخزنة كلما وجدت. تعيين مثل env var على `true` عند النشر حيث قامت لوحة المعلومات بحفظ `false` بالفعل، وبالتالي لا يغير شيئًا — اقلب مفتاح التبديل للداخل** إعدادات مرونة →** (أو امسح الحقل المخزن) بدلاً من ذلك.
 
 ## 1. مزود قاطع الدائرة
@@ -84,7 +86,7 @@
 
 - قاعدة OAuth : 5S
 - قاعدة مفاتيح API: 3s
-- مفتاح API 429: يفضل نص إعادة تعيين `Retry-After`/reset headers/parseable
+- API-key 429: يفضل نص إعادة تعيين `Retry-After` /reset headers/parseable
 - التراجع: `baseCooldownMs * 2 ** failureIndex`
 
 **تأخير إعادة المحاولة لكل موفر.** تحتوي صفحة تفاصيل الموفر على** إعادة محاولة التأخير** حدد (تلقائي، 15 ثانية حتى 1 ساعة). يحفظ `resilienceSettings.providerQuotaOverrides[<providerId>].rateLimitCooldownSeconds` (1–21600، من خلال `PATCH /api/resilience`). عندما لا يحمل خطأ حد المعدل أي تلميح لإعادة المحاولة الأولية، تحل هذه القيمة محل التراجع المقاس للموفر وتعيد تعيين `backoffLevel` إلى 0 (`open-sse/services/rotationConfig.ts::overrideFor`). الأسبقية للخطأ محدود المعدل، الأعلى أولاً: تلميح إعادة المحاولة الأولية، ثم `providerSpecificData.rotationOverrides.rateLimitResetSeconds` لكل اتصال، ثم تأخير إعادة المحاولة لكل موفر، ثم env `OMNIROUTE_ROTATION_RATE_LIMIT_RESET_SECONDS`، ثم التراجع المقاس. يقوم تلقائيًا بإزالة الحقل. إنه يؤثر فقط على سبب الحد الأقصى للمعدل، ولا يؤثر أبدًا على الحالات النهائية.
@@ -115,7 +117,7 @@
 - `expired` (الانتقالات إلى المحطة بعد إعادة المحاولة المقيدة — `EXPIRED_RETRY_MAX = 3` مع التراجع الأسي — بحيث يمكن إصلاح أخطاء OAuth العابرة ذاتيًا قبل إلغاء تنشيط الحساب نهائيًا)
 - `credits_exhausted`
 
-وتستمر هذه حتى تتغير بيانات الاعتماد أو يقوم المشغل بإعادة تعيينها. لا تقم بالكتابة فوق الحالات الطرفية بحالة التباطؤ العابرة.
+وتستمر هذه حتى تتغير بيانات الاعتماد أو يقوم المشغل بإعادة تعيينها. لا تقم بالكتابة فوق الحالات الطرفية بحالة التهدئة العابرة.
 
 **التعافي البطيء:** عندما تنتهي `rateLimitedUntil` ، يصبح الاتصال مؤهلاً مرة أخرى. عند الاستخدام الناجح، يقوم `clearAccountError()` بمسح كافة حقول الخطأ.
 
@@ -127,7 +129,7 @@
 - يؤدي تمكين العلامة إلى مسح ما كان موجودًا بالفعل، ويقوم `clearCoolingForOptedOutConnections()` بمسح هذه الصفوف عند بدء التشغيل؛
 - عمليات تأمين النماذج (`lockModel`, `lockExactModel`, `recordModelLockoutFailure`, `isModelLocked`)، فترات التباطؤ Codex التابعة (codex/spark) ، قاطع الدائرة ذات نطاق الاتصال، متعقب فترة التهدئة لكل اتصال، كتلة إشارة الحساب وتوقف المنبع لمدير الحد الأقصى مؤقتًا لجميع قراءة `isConnectionCoolingDisabled()` (`src/lib/db/providers/rateLimit.ts`، ذاكرة التخزين المؤقت 2s).
 
-لا تزال الحالات الطرفية (`banned`، `expired`، `credits_exhausted`، `deactivated`) تفصل الاتصال، وكذلك الأمر بالنسبة لـ Claude "حظر الاستخدام الإضافي" (`lastErrorSource: "extra_usage"`)، وهي سياسة المشغل بدلاً من التبريد. ولا تتأثر الآليات على مستوى الموفر (قاطع دائرة الموفر، ونافذة تهدئة الموفر).
+لا تزال الحالات الطرفية (`banned`، `expired`، `credits_exhausted`، `deactivated`) تفصل الاتصال، وكذلك الأمر بالنسبة لـ Claude "حظر الاستخدام الإضافي" (`lastErrorSource: "extra_usage"`)، وهي سياسة المشغل بدلاً من التبريد. ولا تتأثر الآليات على مستوى الموفر (قاطع دائرة الموفر، ونافذة التبريد الخاصة بالموفر).
 
 ### جدار استخدام Claude OAuth : إعادة ضبط حد جلسة + ذات الأولوية المنخفضة
 
@@ -135,7 +137,7 @@
 
 **تطبيق:**
 
-- تصنيف استجابة آلة الحالة + : `open-sse/services/claudeLowPriority.ts`
+- تصنيف استجابة آلة الدولة + : `open-sse/services/claudeLowPriority.ts`
 - إعادة تعيين عميل status/claim : `open-sse/services/claudeLimitReset.ts`
 - خطاف المنفذ (إعادة محاولة حقن الرأس + لنفس الحساب): `open-sse/executors/base.ts::execute()`
 - استمرارية التقيد: `src/lib/providers/requestDefaults.ts::normalizeProviderSpecificData()`
@@ -184,7 +186,7 @@
 3. الحد الأقصى خلال آخر 24 ساعة: `maxPerAccountPerDay` (1)، `maxPerDay` (3)، و `minSpacingMinutes` (30) بين أي عمليتي استرداد.
 4. المشغل: نافذة `session` أو `weekly` مسورة (اقرأ من `getQuotaWindowStatus().reachedThreshold`، وليس `isAccountQuotaExhausted()`، والتي تبلغ فقط عن حساب مع كل نافذة يتم إنفاقها)، أو رصيد تنتهي صلاحيته خلال `expiringCreditHours` (24) على حساب استخدم `expiringCreditMinUsedPercent` (50) على الأقل.
 5. حماية إعادة الضبط الطبيعية: قم بالتخطي عند إعادة ضبط النافذة المسورة لمدة 5 ساعات ضمن `sessionResetGuardMinutes` (90)، أو النافذة الأسبوعية المسورة داخل `weeklyResetGuardHours` (12).
-6. الحد الأسبوعي: تخطي إعادة التعيين لمدة 5 ساعات عندما يكون المتبقي الأسبوعي أقل من `weeklyFloorPercent` (10).
+6. الحد الأسبوعي: قم بتخطي إعادة التعيين لمدة 5 ساعات عندما يكون المتبقي الأسبوعي أقل من `weeklyFloorPercent` (10).
 7. وضع `last-resort` : تخطي بينما يكون لدى حساب آخر داخل النطاق لنفس الموفر ما لا يقل عن `poolHeadroomPercent` (10) متبقي في كلا النافذتين. تتجاوز مشغلات انتهاء صلاحية الائتمان هذا.
 8. `dry-run` يسجل صفًا ولا يسترد شيئًا؛ تخليص `last-resort` و `eager`.
 
@@ -206,7 +208,7 @@
 
 - قرار TTL : `src/sse/services/sessionAffinityPin.ts::resolveSessionAffinityTtlMs()`
 - دبوس selection/creation: `src/sse/services/sessionAffinityPin.ts::selectSessionAffinityConnection()`
-- الدبابيس الجديدة: `fill-first` و `priority` و `cost-optimized` تثبت جلسة جديدة لأول حساب مؤهل بترتيب الأولوية (تخطي الحسابات ذات الحد الأقصى للتزامن)، بحيث تظل الأولويات الأقل لتجاوز الفشل فقط. تقوم إستراتيجيات الحساب الأخرى بتثبيته على الحساب الأقل استخدامًا (`startsNewSessionsOnLru()`).
+- الدبابيس الجديدة: `fill-first` و `priority` و `cost-optimized` تثبت جلسة جديدة لأول حساب مؤهل بترتيب الأولوية (تخطي الحسابات ذات الحد الأقصى للتزامن)، بحيث تظل الأولويات الأقل لتجاوز الفشل فقط. يقوم `expiry-first` مع `expiryFirstOrder: "deadline"` بتثبيته على الحساب الذي تتم إعادة تعيين حصته أولاً. استراتيجيات الحساب الأخرى، و `expiry-first` بترتيب `rate` الافتراضي الخاص به، تثبته على الحساب الأقل استخدامًا (`startsNewSessionsOnLru()`).
 - استخراج الرأس (عام، أي مزود): `src/sse/services/auth.ts::extractSessionAffinityKey()`
 - جدول الدبوس المستمر: `sessionAccountAffinity` (`src/lib/db/sessionAccountAffinity.ts`)
 - الإعداد: `sessionAffinityTtlMs` ( TTL العام في مللي ثانية، تعطيل `0` ) — `src/lib/db/settings.ts`. تمت إعادة تسميته من `codexSessionAffinityTtlMs` المخصص للمخطوطة فقط عن طريق الترحيل `124_generic_session_affinity_ttl.sql`، والذي ينقل أي Codex TTL الذي تم تكوينه مسبقًا باعتباره الإعداد الافتراضي الجديد.
@@ -241,7 +243,7 @@
 
 تظل الآليات ذات الصلة منفصلة:
 
-- إن إشغال جلسة OAuth هو التوزيع الناعم للعملية المحلية لحسابات OAuth.
+- إشغال جلسة OAuth هو التوزيع الناعم للعملية المحلية لحسابات OAuth.
 - تمنح إشارات الحساب تصاريح تزامن الطلب وتنتهي عند اكتمال الطلب.
 - تعد عقود إيجار الجلسة المُدارة الحصرية ملكية دائمة طوال دورة الحياة مع سياج جيل.
 
@@ -376,7 +378,7 @@ glm-4.7=3
 
 ### إعادة المحاولة مع مراعاة فترة التهدئة
 
-بالنسبة لكل استراتيجية تحرير وسرد (عند تمكينها)، فإن الطلب الذي من شأنه أن يبلور 429 لتهدئة مؤقتة SHORT ينتظرها ويعيد إرسالها بدلاً من إرجاع 429 — وهذا يغطي نوافذ TPM/RPM من فئة الجوزاء (إعادة المحاولة بعد 60 ثانية ~) على مجموعات متعددة النماذج، على سبيل المثال، كلا هدفي التحرير والسرد من نموذجين يصلان إلى حد معدل لكل نموذج. يحدها `comboCooldownWait` (`enabled`، `maxWaitMs`، `maxAttempts`، `budgetMs`) في** إعدادات مرونة →** . لا ينتظر أبدًا أسباب `quota_exhausted` ( auth/not-found حتى منتصف الليل). مع تعيين `comboTimeoutMs` ، لا يبدأ الانتظار الذي لا يمكن أن ينتهي قبل الموعد النهائي (#18998): يجيب التحرير والسرد مرة واحدة باستخدام استجابته النهائية بدلاً من `COMBO_TIMEOUT` 504.
+بالنسبة لكل استراتيجية تحرير وسرد (عند تمكينها)، فإن الطلب الذي من شأنه أن يبلور 429 لتهدئة مؤقتة SHORT ينتظرها ويعيد إرسالها بدلاً من إرجاع 429 — وهذا يغطي نوافذ TPM/RPM من فئة الجوزاء (إعادة المحاولة بعد 60 ثانية ~) على مجموعات متعددة النماذج، على سبيل المثال، كلا هدفي التحرير والسرد من نموذجين يصلان إلى حد معدل لكل نموذج. يحدها `comboCooldownWait` (`enabled`، `maxWaitMs`، `maxAttempts`، `budgetMs`) في** إعدادات مرونة →** ; يقوم `COMBO_COOLDOWN_WAIT_*` env vars بتعيين الإعدادات الافتراضية حتى يتم حفظ القيمة هناك. لا ينتظر أبدًا أسباب `quota_exhausted` (مغلق حتى منتصف الليل) أو auth/not-found. مع تعيين `comboTimeoutMs` ، لا يبدأ الانتظار الذي لا يمكن أن ينتهي قبل الموعد النهائي (#18998): يجيب التحرير والسرد مرة واحدة باستخدام استجابته النهائية بدلاً من `COMBO_TIMEOUT` 504.
 
 يمكن للتحرير والسرد إلغاء الاشتراك باستخدام `config.comboCooldownWaitEnabled: false`. يقوم `false` الحرفي فقط بتعطيل فترات انتظار التحرير والسرد المشتركة هذه (فترة التهدئة بعد الإرسال وانتظار circuit-open/model-lock قبل الإرسال) وامتداد مهلة انتظار الميزانية الخاصة بها. المفقود أو `true` يحافظ على السياسة العالمية؛ لا يمكن لـ `true` تمكين الانتظار المعطل عالميًا. لا يزال `targetTimeoutMs` الصريح يفوز. لا يؤدي إلغاء الاشتراك هذا إلى تغيير فترة انتظار الإرسال المسبق المنفصلة للمخطوطة الأصلية.
 

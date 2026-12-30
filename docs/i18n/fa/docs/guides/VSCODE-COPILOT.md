@@ -24,9 +24,9 @@
 
 ## راه اندازی
 
-1. **OmniRoute را اجرا کنید** — `npm install -g omniroute && omniroute` (داشبورد روی `http://localhost:20128`).
+1. **OmniRoute را اجرا کنید** : آن را با `npm install -g --ignore-scripts --include=optional omniroute` نصب کنید، سپس `omniroute` (داشبورد روی `http://localhost:20128`) را اجرا کنید.
 2. **افزونه را نصب کنید** — "OmniRoute" را در نمای برنامه های افزودنی جستجو کنید.
-3. **اتصال** — `http://localhost:20128` پیش فرض را نگه دارید یا کلید URL و API سرور خود را تنظیم کنید**OmniRoute: مدیریت اتصال** .
+3. **اتصال** — `http://localhost:20128` پیش فرض را نگه دارید یا کلید URL و API سرور خود را از طریق تنظیم کنید**OmniRoute: مدیریت اتصال** .
 4. **یک مدل انتخاب کنید** — Copilot چت → مدل picker →** مدیریت مدل ها…** →**OmniRoute** ، سپس آنچه را که می خواهید علامت بزنید.
 
 برای تنظیمات اتصال، را باز کنید** نماد OmniRoute در نوار فعالیت** (یا `OmniRoute: Manage Connection` را اجرا کنید) و تنظیم کنید:
@@ -76,7 +76,7 @@ HTTP 400 — Model '<id>' is an image-generation model and cannot be used on
 
 `omnicopilot.dashboardOpen: "editor"` داشبورد OmniRoute را در تب ویرایشگر از طریق مرورگر ساده به جای مرورگر خارجی ارائه میکند. تعبیه است** انتخاب کردن در سرور** از طریق `DASHBOARD_ALLOW_EMBED=vscode`، که صفحات HTML را با `frame-ancestors 'self' vscode-webview:` به جای `frame-ancestors 'none'` + `X-Frame-Options: DENY` پیشفرض ارائه میکند. سطح API (`/api`، `/v1`، `/v1beta`، `/a2a`، `/healthz`) سرصفحههای دقیق را در هر صورت نگه میدارد.
 
-> **جاسازی به یک پرچم زمان ساخت نیاز دارد.** Next.js `headers()` را در مانیفست مسیر کامپایل میکند، بنابراین `next.config.mjs` متغیر را در حالی که بسته ساخته میشود میخواند (`next.config.mjs` → `resolveDashboardEmbedMode`، `scripts/build/dashboardEmbed.mjs`). صادر کردن آن در مقابل یک سرور از قبل ساخته شده چیزی را تغییر — دهد.
+> **جاسازی به یک پرچم زمان ساخت نیاز دارد.** Next.js `headers()` در مانیفست مسیر کامپایل می کند، بنابراین `next.config.mjs` متغیر را در حالی که بسته ساخته شده است می خواند (`next.config.mjs` → `resolveDashboardEmbedMode`، `scripts/build/dashboardEmbed.mjs`). صادر کردن آن در مقابل یک سرور از قبل ساخته شده چیزی را تغییر — دهد.
 
 ```bash
 # the variable has to be present on the BUILD command
@@ -84,11 +84,11 @@ DASHBOARD_ALLOW_EMBED=vscode npm run build        # or npm run build:release
 npm start
 ```
 
-| چطوری نصب کردی             | آیا می توانید تعبیه را فعال کنید؟                                                                                             |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| از منبع                    | متغیر را مانند بالا روی دستور build قرار دهید                                                                                 |
-| `npm install -g omniroute` | بسته منتشر شده در عوض یک بسته نرم افزاری از پیش ساخته شده ساخت — از منبع ارسال می کند                                         |
-| تصویر Docker               | `docker build --build-arg DASHBOARD_ALLOW_EMBED=vscode -t omniroute:embed .` — تصویر از پیش ساخته شده در Docker Hub فعال نیست |
+| چطوری نصب کردی | آیا می توانید تعبیه را فعال کنید؟                                                                                             |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| از منبع        | متغیر را مانند بالا روی دستور build قرار دهید                                                                                 |
+| npm نصب جهانی  | بسته منتشر شده یک بسته از پیش ساخته شده ساخت — را از منبع ارسال می کند                                                        |
+| تصویر Docker   | `docker build --build-arg DASHBOARD_ALLOW_EMBED=vscode -t omniroute:embed .` — تصویر از پیش ساخته شده در Docker Hub فعال نیست |
 
 بدون ساختن دارای قابلیت جاسازی، صفحه از قاببندی امتناع میکند، افزونه تشخیص میدهد که از سرصفحههای پاسخ و به مرورگر خارجی — برمیگردد، هیچ چیز خراب نمیشود و یک بار این را میگوید. رجوع به [`ENVIRONMENT.md`](../reference/ENVIRONMENT.md) و صدور [#10273](https://github.com/cheaper-inference/OmniRoute/issues/10273) شود.
 

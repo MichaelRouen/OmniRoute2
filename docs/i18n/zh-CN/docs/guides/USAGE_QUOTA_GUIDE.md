@@ -269,7 +269,7 @@ curl -X PUT http://localhost:20128/api/providers/<connection-id> \
 **接下来会发生什么**（`open-sse/services/sensenovaQuotaFetcher.ts`）：
 
 - 配额读取器将`https://signin.sensecore.cn/oauth2/token`处的刷新令牌交换为控制台访问令牌（大约 3 小时，或控制台返回的`expires_in` ），并将旋转的`sensenovaRefreshToken`、 `sensenovaAccessToken`和`sensenovaAccessTokenExpiresAt`写回连接。
-- 控制台会在每次交换时轮换刷新令牌，并使前一个交换无效，因此不要在两个连接或两个OmniRoute实例上存储相同的令牌。
+- 控制台会在每次交换上轮换刷新令牌并使前一个交换无效，因此不要在两个连接或两个OmniRoute实例上存储相同的令牌。
 - 余额来自`https://platform.sensenova.cn/lite/console/v1/tokenplan/pool-usage`；该帐户的默认池被报告为两个窗口： `5h`和`7d`。
 
 ---
@@ -382,7 +382,7 @@ GET /api/usage/analytics?range=7d&groupBy=model
 
 默认情况下，使用历史记录会保留**90天**。
 
-Provider quota snapshots are swept separately, with a built-in cutoff of 90 days. A saved value replaces it: **Quota Snapshots (days)** in the Database Settings accepts 1 to 365, and `retention.quotaSnapshots` in the API accepts 1 to 3650. Any save on that dashboard page also stores the value shown in the field.
+Provider quota snapshots are swept separately, with a built-in cutoff of 90 days. A saved value replaces it: **Quota Snapshots (days)** in the Database Settings accepts 1 to 365, and `retention.quotaSnapshots` in the API accepts 1 to 3650. Saving the Database Settings in the dashboard also stores the value shown in that field.
 
 ### 清理
 
@@ -422,7 +422,7 @@ curl -d '{"model":"auto/smart","messages":[...]}'
 
 ### 2.启用缓存
 
-Anthropic提示缓存保存**90% 的重复上下文**:
+Anthropic提示缓存保存**90% 的重复上下文**：
 
 ```ts
 // The caching is automatic — just include the same large system prompt
@@ -435,7 +435,7 @@ const response = await openai.chat({
 
 ### 3.使用压缩
 
-RTK +穴居人压缩保存**需要大量工具的会话为 15-95%** :
+RTK +穴居人压缩保存**需要大量工具的会话为 15-95%** ：
 
 ```ts
 const config = {

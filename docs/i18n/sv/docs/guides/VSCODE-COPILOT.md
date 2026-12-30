@@ -24,7 +24,7 @@ Tillgänglighet för öppen VSX skapar inte i sig kompatibilitet med alla redige
 
 ## Inställning
 
-1. **Kör OmniRoute** — `npm install -g omniroute && omniroute` (instrumentpanel på `http://localhost:20128`).
+1. **Kör OmniRoute** : installera den med `npm install -g --ignore-scripts --include=optional omniroute`, kör sedan `omniroute` (dashboard på `http://localhost:20128`).
 2. **Installera tillägget** — sök "OmniRoute" i tilläggsvyn.
 3. **Ansluta** — behåll standard `http://localhost:20128` eller ställ in din server URL och API key**OmniRoute: Hantera anslutning** .
 4. **Välj en modell** — Copilot Chatt → modellväljare →** Hantera modeller...** →**OmniRoute** , markera sedan vad du vill.
@@ -84,11 +84,11 @@ DASHBOARD_ALLOW_EMBED=vscode npm run build        # or npm run build:release
 npm start
 ```
 
-| Hur du installerade        | Kan du aktivera inbäddning?                                                                                                        |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Från källan                | Ställ in variabeln på byggkommandot enligt ovan                                                                                    |
-| `npm install -g omniroute` | Det publicerade paketet skickar istället en förbyggd — bunt från källan                                                            |
-| Docker bild                | `docker build --build-arg DASHBOARD_ALLOW_EMBED=vscode -t omniroute:embed .` — den förbyggda bilden på Docker Hub är inte inbäddad |
+| Hur du installerade     | Kan du aktivera inbäddning?                                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Från källan             | Ställ in variabeln på byggkommandot enligt ovan                                                                                    |
+| npm global installation | Det publicerade paketet skickar istället en förbyggd — bunt från källan                                                            |
+| Docker bild             | `docker build --build-arg DASHBOARD_ALLOW_EMBED=vscode -t omniroute:embed .` — den förbyggda bilden på Docker Hub är inte inbäddad |
 
 Utan en inbäddad konstruktion vägrar sidan att rama in, tillägget upptäcker att från svarshuvudena och faller tillbaka till den externa webbläsaren — går inget sönder, och det säger det en gång. Se [`ENVIRONMENT.md`](../reference/ENVIRONMENT.md) och utfärda [#10273](https://github.com/cheaper-inference/OmniRoute/issues/10273).
 

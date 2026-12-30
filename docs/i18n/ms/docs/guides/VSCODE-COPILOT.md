@@ -24,7 +24,7 @@ Ketersediaan VSX terbuka tidak dengan sendirinya mewujudkan keserasian dengan se
 
 ## Persediaan
 
-1. **Lari OmniRoute** — `npm install -g omniroute && omniroute` (papan pemuka pada `http://localhost:20128`).
+1. **Lari OmniRoute** : pasangkannya dengan `npm install -g --ignore-scripts --include=optional omniroute`, kemudian jalankan `omniroute` (papan pemuka pada `http://localhost:20128`).
 2. **Pasang sambungan** — cari "OmniRoute" dalam paparan Sambungan.
 3. **Sambung** — kekalkan `http://localhost:20128` lalai atau tetapkan kekunci URL dan API pelayan anda**OmniRoute: Urus Sambungan** .
 4. **Pilih model** — Copilot Sembang → pemilih model →** Urus Model…** →**OmniRoute** , kemudian tandakan apa yang anda mahu.
@@ -32,7 +32,7 @@ Ketersediaan VSX terbuka tidak dengan sendirinya mewujudkan keserasian dengan se
 Untuk tetapan sambungan, buka** ikon OmniRoute dalam Bar Aktiviti** (atau jalankan `OmniRoute: Manage Connection`) dan tetapkan:
 
 - **Pelayan URL** — akar pelayan, cth `http://omniroute.example.com:20128`. Akhiran `/v1` dilampirkan dengan sambungan; jangan masukkannya.
-- **kunci API** — diperlukan apabila dasar pengesahan inferens pelayan memerlukannya. Disimpan melalui VS Kod SecretStorage, tidak pernah dalam `settings.json`; kunci khusus ruang kerja tersedia. Gunakan kunci yang dibenarkan untuk model yang ingin anda dedahkan.
+- **kunci API** — diperlukan apabila dasar pengesahan inferens pelayan memerlukan satu. Disimpan melalui VS Kod SecretStorage, tidak pernah dalam `settings.json`; kunci khusus ruang kerja tersedia. Gunakan kunci yang dibenarkan untuk model yang anda ingin dedahkan.
 
 Sambungan ini juga menyediakan penunjuk sambungan, penyegaran model, konteks model dan metadata harga (termasuk kombo), penaakulan yang distrim dengan** Usaha berfikir** menu pada VS Kod 1.120 +, penunjuk had harian bar status dan panel penggunaan (OmniRoute 3.8.50 +), konfigurasi CLI dan tab papan pemuka pilihan. Model dan dasar pelayan yang dipilih menentukan keupayaan yang boleh anda gunakan.
 
@@ -72,7 +72,7 @@ Katalog yang boleh dilihat mengikut sambungan terkonfigurasi pelayan anda, pembe
 
 ---
 
-## Papan pemuka di dalam tab Kod VS
+## Papan pemuka dalam tab Kod VS
 
 `omnicopilot.dashboardOpen: "editor"` memaparkan papan pemuka OmniRoute dalam tab editor melalui Penyemak Imbas Mudah dan bukannya penyemak imbas luaran. Embedding ialah** ikut serta pada pelayan** melalui `DASHBOARD_ALLOW_EMBED=vscode`, yang menyajikan halaman HTML dengan `frame-ancestors 'self' vscode-webview:` dan bukannya `frame-ancestors 'none'` + `X-Frame-Options: DENY` lalai. Permukaan API (`/api`, `/v1`, `/v1beta`, `/a2a`, `/healthz`) mengekalkan pengepala yang ketat sama ada.
 
@@ -84,11 +84,11 @@ DASHBOARD_ALLOW_EMBED=vscode npm run build        # or npm run build:release
 npm start
 ```
 
-| Cara anda memasang         | Bolehkah anda mendayakan pembenaman?                                                                                              |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Dari sumber                | Tetapkan pembolehubah pada arahan bina, seperti di atas                                                                           |
-| `npm install -g omniroute` | Pakej yang diterbitkan menghantar pakej — binaan prabina daripada sumber sebaliknya                                               |
-| gambar Docker              | `docker build --build-arg DASHBOARD_ALLOW_EMBED=vscode -t omniroute:embed .` — imej prabina pada Docker Hub tidak didayakan benam |
+| Cara anda memasang    | Bolehkah anda mendayakan pembenaman?                                                                                              |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Dari sumber           | Tetapkan pembolehubah pada arahan bina, seperti di atas                                                                           |
+| pemasangan global npm | Pakej yang diterbitkan menghantar pakej — binaan prabina daripada sumber sebaliknya                                               |
+| gambar Docker         | `docker build --build-arg DASHBOARD_ALLOW_EMBED=vscode -t omniroute:embed .` — imej prabina pada Docker Hub tidak didayakan benam |
 
 Tanpa binaan yang didayakan benam, halaman enggan membingkaikan, sambungan mengesan itu daripada pengepala respons dan kembali ke penyemak imbas luaran — tiada apa-apa yang pecah dan ia berkata begitu sekali. Lihat [`ENVIRONMENT.md`](../reference/ENVIRONMENT.md) dan keluarkan [#10273](https://github.com/cheaper-inference/OmniRoute/issues/10273).
 

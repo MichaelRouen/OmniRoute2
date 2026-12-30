@@ -24,7 +24,7 @@ Avoin VSX saatavuus ei itsessään varmista yhteensopivuutta kaikkien kyseistä 
 
 ## Asennus
 
-1. **Juokse OmniRoute** — `npm install -g omniroute && omniroute` (kojelauta `http://localhost:20128`:ssä).
+1. **Juokse OmniRoute** : asenna se `npm install -g --ignore-scripts --include=optional omniroute` llä ja suorita sitten `omniroute` (kojelauta `http://localhost:20128`:ssä).
 2. **Asenna laajennus** — etsi "OmniRoute" Laajennukset-näkymässä.
 3. **Yhdistä** — säilytä oletusarvoinen `http://localhost:20128` tai aseta palvelimesi URL ja API -avain läpi**OmniRoute: Hallitse yhteyttä** .
 4. **Valitse malli** — Copilot Chat → mallivalitsin →** Hallinnoi malleja…** →**OmniRoute** , valitse sitten mitä haluat.
@@ -32,7 +32,7 @@ Avoin VSX saatavuus ei itsessään varmista yhteensopivuutta kaikkien kyseistä 
 Avaa yhteysasetukset**OmniRoute -kuvake toimintopalkissa** (tai suorita `OmniRoute: Manage Connection`) ja aseta:
 
 - **Palvelin URL** — palvelimen juuri, esim. `http://omniroute.example.com:20128`. `/v1` -liite on liitetty laajennuksella; älä sisällytä sitä.
-- **API avain** — vaaditaan, kun palvelimen päättelytodennuskäytäntö vaatii sellaisen. Tallennettu VS kautta Code SecretStorage, ei koskaan `settings.json` ssä; työtilakohtaisia avaimia on saatavana. Käytä avainta, joka on valtuutettu malleille, jotka haluat paljastaa.
+- **API avain** — vaaditaan, kun palvelimen päättelytodennuskäytäntö vaatii sellaisen. Tallennettu VS kautta Code SecretStorage, ei koskaan `settings.json` ssä; työtilakohtaisia avaimia on saatavana. Käytä avainta, joka on valtuutettu niille malleille, jotka haluat paljastaa.
 
 Laajennus tarjoaa myös yhteysilmaisimen, mallin päivityksen, mallikontekstin ja hinnoittelun metatiedot (sisältää yhdistelmät), suoratoiston perustelujen kanssa** Ajatteleva yritys** VS Code 1.120 +-valikko, tilapalkin päivittäisen rajan ilmaisin ja käyttöpaneeli (OmniRoute 3.8.50 +), CLI kokoonpano ja valinnainen kojelautavälilehti. Valittu malli ja palvelinkäytäntö määrittävät käytettävissä olevat ominaisuudet.
 
@@ -84,11 +84,11 @@ DASHBOARD_ALLOW_EMBED=vscode npm run build        # or npm run build:release
 npm start
 ```
 
-| Kuinka asensit             | Voitko ottaa upotuksen käyttöön?                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Lähteestä                  | Aseta muuttuja build-komennossa, kuten yllä                                                                                    |
-| `npm install -g omniroute` | Julkaistu paketti toimittaa sen sijaan valmiiksi rakennetun — paketin lähteestä                                                |
-| Docker kuva                | `docker build --build-arg DASHBOARD_ALLOW_EMBED=vscode -t omniroute:embed .` — Docker Hubin esirakennettu kuva ei ole upotettu |
+| Kuinka asensit       | Voitko ottaa upotuksen käyttöön?                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Lähteestä            | Aseta muuttuja build-komennossa, kuten yllä                                                                                    |
+| npm globaali asennus | Julkaistu paketti toimittaa sen sijaan valmiiksi rakennetun — paketin lähteestä                                                |
+| Docker kuva          | `docker build --build-arg DASHBOARD_ALLOW_EMBED=vscode -t omniroute:embed .` — Docker Hubin esirakennettu kuva ei ole upotettu |
 
 Ilman upotettua koontiversiota sivu kieltäytyy kehystämästä, laajennus havaitsee sen vastausotsikoista ja palaa ulkoiseen selaimeen — mikään ei katkea, ja se sanoo sen kerran. Katso [`ENVIRONMENT.md`](../reference/ENVIRONMENT.md) ja numero [#10273](https://github.com/cheaper-inference/OmniRoute/issues/10273).
 
