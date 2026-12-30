@@ -7,6 +7,9 @@ import {
   upsertSemanticMemoryPoint,
   syncSemanticMemoryPoint,
   deleteSemanticMemoryPoint,
+  getQdrantSyncTimeouts,
+  raceWithAbort,
+  type QdrantWriteMode,
   type SemanticMemoryPointInput,
 } from "./qdrant";
 import { MemoryKeyConflictError } from "./errors";
@@ -48,50 +51,281 @@ const MEMORY_MAX_CACHE_SIZE = 500;
 // Cache for recently accessed memories
 const _memoryCache = new Map<string, CacheEntry<Memory | null>>();
 
-// Per-memory-id FIFO chain so concurrent Qdrant writes/deletes for the same memory cannot
-// interleave out of order and revert ownership (`apiKeyId`) to a stale snapshot.
-const _qdrantSyncChains = new Map<string, Promise<void>>();
+// Per-memory-id FIFO chain to keep Qdrant writes/deletes ordered and bounded with best-effort
+// late-write reconciliation:
+// - Each job runs inside a bounded abortable race so even non-cooperative promises release the chain.
+// - Deletes immediately abort queued/preparatory upserts/reconciles (embed/GET) while keeping
+//   already-sent mutating HTTP writes bounded and serialized; late or indeterminate writes run
+//   bounded reconciliation against SQLite.
+// - Newer upserts coalesce queued upserts and retain pending re-embed requirements until a full
+//   re-embed succeeds so a failed/timed-out re-embed is never downgraded to payload-only.
+type QdrantSyncKind = "upsert" | "delete" | "reconcile";
 
-function enqueueQdrantSync(id: string, task: () => Promise<void>): Promise<void> {
-  const previous = _qdrantSyncChains.get(id) ?? Promise.resolve();
+interface QueuedQdrantJob {
+  controller: AbortController;
+  kind: QdrantSyncKind;
+  started: boolean;
+  mutating: boolean;
+  reembed: boolean;
+}
+
+interface QdrantSyncChainState {
+  tail: Promise<void>;
+  jobs: Set<QueuedQdrantJob>;
+  pendingReembed: boolean;
+}
+
+const MAX_QDRANT_RECONCILE_DEPTH = 2;
+const _qdrantSyncChains = new Map<string, QdrantSyncChainState>();
+const _deletingMemoryIds = new Set<string>();
+const _pendingReconcileTimers = new Map<
+  number,
+  { timer: ReturnType<typeof setTimeout>; memoryId: string; mode: QdrantWriteMode }
+>();
+
+function enqueueQdrantSync(
+  id: string,
+  task: (
+    signal: AbortSignal,
+    effectiveReembed: boolean,
+    markMutating: () => void
+  ) => Promise<boolean>,
+  options: { kind: QdrantSyncKind; reembed?: boolean; timeoutMs?: number }
+): Promise<void> {
+  let state = _qdrantSyncChains.get(id);
+  if (!state) {
+    state = { tail: Promise.resolve(), jobs: new Set(), pendingReembed: false };
+    _qdrantSyncChains.set(id, state);
+  }
+
+  let inheritedReembed = options.reembed === true;
+  if (options.kind === "upsert" && inheritedReembed) {
+    state.pendingReembed = true;
+  } else if (options.kind === "delete") {
+    state.pendingReembed = false;
+  }
+
+  for (const prior of state.jobs) {
+    if (options.kind === "delete") {
+      // Abort queued or preparatory-stage upsert/reconcile jobs immediately; keep outbound
+      // mutating HTTP writes and active deletes serialized behind their bounded timeout.
+      if (prior.kind !== "delete" && !prior.mutating) {
+        prior.controller.abort(new Error("Superseded by memory deletion"));
+      }
+    } else if (options.kind === "upsert" && prior.kind === "upsert" && !prior.started) {
+      if (prior.reembed) inheritedReembed = true;
+      prior.controller.abort(new Error("Superseded by newer memory update"));
+    }
+  }
+
+  const job: QueuedQdrantJob = {
+    controller: new AbortController(),
+    kind: options.kind,
+    started: false,
+    mutating: false,
+    reembed: inheritedReembed,
+  };
+  state.jobs.add(job);
+
+  const timeouts = getQdrantSyncTimeouts();
+  const timeoutMs =
+    options.timeoutMs ?? (options.kind === "delete" ? timeouts.deleteMs : timeouts.syncMs);
+
+  const previous = state.tail;
   const next = previous
     .catch(() => {
       // intentional swallow — prior chain error must not block subsequent syncs for this id
     })
-    .then(task);
+    .then(async () => {
+      if (job.controller.signal.aborted) return;
+      job.started = true;
+      const effectiveReembed =
+        options.kind === "upsert" ? job.reembed || state.pendingReembed : false;
+      const timer = setTimeout(() => {
+        job.controller.abort(new Error(`Qdrant sync timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      timer.unref?.();
+      try {
+        const succeeded = await raceWithAbort(
+          task(job.controller.signal, effectiveReembed, () => {
+            job.mutating = true;
+          }),
+          job.controller.signal
+        );
+        if (
+          options.kind === "upsert" &&
+          effectiveReembed &&
+          succeeded &&
+          !job.controller.signal.aborted
+        ) {
+          const hasNewerPendingReembed = Array.from(state.jobs).some(
+            (other) =>
+              other !== job &&
+              other.kind === "upsert" &&
+              !other.started &&
+              other.reembed &&
+              !other.controller.signal.aborted
+          );
+          if (!hasNewerPendingReembed) {
+            state.pendingReembed = false;
+          }
+        }
+      } catch (err: unknown) {
+        if (!job.controller.signal.aborted) {
+          log.warn?.("qdrant.sync.chain_error", {
+            id,
+            error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err)),
+          });
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+
   let tracked: Promise<void>;
   tracked = next.finally(() => {
-    if (_qdrantSyncChains.get(id) === tracked) {
+    state.jobs.delete(job);
+    if (state.tail === tracked && state.jobs.size === 0) {
       _qdrantSyncChains.delete(id);
     }
   });
-  _qdrantSyncChains.set(id, tracked);
+  state.tail = tracked;
   return tracked;
 }
 
-function readLatestPointInput(id: string): SemanticMemoryPointInput | null {
+function enqueueQdrantReconcile(id: string, mode: QdrantWriteMode, depth = 0): void {
+  void enqueueQdrantSync(
+    id,
+    async (signal, _effectiveReembed, markMutating) => {
+      if (signal.aborted) return false;
+      const deleting = _deletingMemoryIds.has(id);
+      const lookup = deleting ? ({ status: "missing" } as const) : lookupLatestPointInput(id);
+      if (lookup.status === "error") {
+        // Never delete a potentially live remote point on transient SQLite read failures.
+        return false;
+      }
+      if (lookup.status === "missing") {
+        markMutating();
+        const r = await deleteSemanticMemoryPoint(id, { signal }).catch((e: unknown) => {
+          log.warn("memory.qdrant.reconcile_delete.fail", {
+            id,
+            error: sanitizeErrorMessage(e instanceof Error ? e.message : String(e)),
+          });
+          return null;
+        });
+        if (r && !r.ok && r.error && r.error !== "not_configured") {
+          log.warn("memory.qdrant.reconcile_delete.fail", {
+            id,
+            error: sanitizeErrorMessage(r.error),
+          });
+        }
+        return Boolean(r?.ok || r?.error === "not_configured");
+      }
+
+      try {
+        // A late full upsert may have overwritten the vector with an older embedding, so
+        // reconcile with reembed=true when mode === "upsert"; payload writes only need payload sync.
+        // Reconcile writes also observe late settlement up to MAX_QDRANT_RECONCILE_DEPTH so a
+        // timed-out reconcile PUT that lands after deletion still triggers a bounded delete.
+        const r = await syncSemanticMemoryPoint(lookup.input, {
+          reembed: mode === "upsert",
+          signal,
+          onWriteStarted: markMutating,
+          onLateWriteSettled:
+            depth < MAX_QDRANT_RECONCILE_DEPTH
+              ? (lateMode, outcome, writeId) =>
+                  reconcileLateQdrantWrite(id, lateMode, outcome, writeId, depth + 1)
+              : undefined,
+        });
+        if (r.ok || r.error === "not_configured") {
+          if (r.ok) {
+            log.debug?.("qdrant.reconcile_sync.ok", { id, mode: r.mode, latencyMs: r.latencyMs });
+          }
+          return true;
+        }
+        if (!signal.aborted && r.error) {
+          log.warn?.("qdrant.reconcile_sync.fail", { id, error: r.error });
+        }
+        return false;
+      } catch (e) {
+        if (!signal.aborted) {
+          log.warn?.("qdrant.reconcile_sync.error", { id, error: String(e) });
+        }
+        return false;
+      }
+    },
+    { kind: "reconcile" }
+  );
+}
+
+function reconcileLateQdrantWrite(
+  id: string,
+  mode: QdrantWriteMode,
+  outcome: "settled" | "unknown",
+  writeId: number,
+  depth = 0
+): void {
+  if (outcome === "settled") {
+    // Only cancel a pending unknown-outcome timer belonging to THIS exact writeId;
+    // never cancel timers for other concurrent writes whose completion order is independent.
+    const ownPending = _pendingReconcileTimers.get(writeId);
+    if (ownPending) {
+      clearTimeout(ownPending.timer);
+      _pendingReconcileTimers.delete(writeId);
+    }
+    enqueueQdrantReconcile(id, mode, depth);
+    return;
+  }
+
+  // Indeterminate outcome (e.g. ECONNRESET before local timeout or transport abort after send):
+  // schedule a bounded delayed reconciliation scoped to this writeId.
+  if (_pendingReconcileTimers.has(writeId)) return;
+  const delayMs = getQdrantSyncTimeouts().reconcileDelayMs;
+  const timer = setTimeout(() => {
+    _pendingReconcileTimers.delete(writeId);
+    enqueueQdrantReconcile(id, mode, depth);
+  }, delayMs);
+  timer.unref?.();
+  _pendingReconcileTimers.set(writeId, { timer, memoryId: id, mode });
+}
+
+type LatestPointLookup =
+  | { status: "found"; input: SemanticMemoryPointInput }
+  | { status: "missing" }
+  | { status: "error" };
+
+function lookupLatestPointInput(id: string): LatestPointLookup {
   try {
     const db = getDbInstance();
     const row = db.prepare("SELECT * FROM memories WHERE id = ?").get(id) as MemoryRow | undefined;
-    if (!row) return null;
+    if (!row) return { status: "missing" };
     return {
-      id: String(row.id),
-      apiKeyId: String(row.api_key_id || ""),
-      sessionId: typeof row.session_id === "string" ? row.session_id : "",
-      key: typeof row.key === "string" ? row.key : "",
-      content: String(row.content),
-      metadata: parseJSON(row.metadata),
-      createdAt: String(row.created_at),
-      expiresAt: row.expires_at ?? null,
+      status: "found",
+      input: {
+        id: String(row.id),
+        apiKeyId: String(row.api_key_id || ""),
+        sessionId: typeof row.session_id === "string" ? row.session_id : "",
+        key: typeof row.key === "string" ? row.key : "",
+        content: String(row.content),
+        metadata: parseJSON(row.metadata),
+        createdAt: String(row.created_at),
+        expiresAt: row.expires_at ?? null,
+      },
     };
   } catch (err: unknown) {
-    // DB may be closed during test teardown or temporarily unavailable; log at debug and skip.
+    // DB may be closed during test teardown or temporarily unavailable; distinguish read
+    // errors from confirmed missing rows so reconciliation never deletes live remote points.
     log.debug("memory.qdrant.read_latest.skip", {
       id,
       error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err)),
     });
-    return null;
+    return { status: "error" };
   }
+}
+
+function readLatestPointInput(id: string): SemanticMemoryPointInput | null {
+  const lookup = lookupLatestPointInput(id);
+  return lookup.status === "found" ? lookup.input : null;
 }
 
 // Helper function to safely parse JSON strings
@@ -376,18 +610,39 @@ export async function createMemory(
   scheduleVectorUpsert(savedMemory.id, memory.content);
 
   // Best-effort sync to semantic memory store (Qdrant, serialized per memory id).
-  void enqueueQdrantSync(savedMemory.id, async () => {
-    const latest = readLatestPointInput(savedMemory.id);
-    if (!latest) return;
-    try {
-      const r = await upsertSemanticMemoryPoint(latest);
-      if (r.ok) log.debug?.("qdrant.upsert.ok", { id: savedMemory.id, latencyMs: r.latencyMs });
-      else if (r.error && r.error !== "not_configured")
-        log.warn?.("qdrant.upsert.fail", { id: savedMemory.id, error: r.error });
-    } catch (e) {
-      log.warn?.("qdrant.upsert.error", { id: savedMemory.id, error: String(e) });
-    }
-  });
+  void enqueueQdrantSync(
+    savedMemory.id,
+    async (signal, _effectiveReembed, markMutating) => {
+      const latest = _deletingMemoryIds.has(savedMemory.id)
+        ? null
+        : readLatestPointInput(savedMemory.id);
+      if (!latest || signal.aborted) return false;
+      try {
+        const r = await upsertSemanticMemoryPoint(latest, {
+          signal,
+          onWriteStarted: markMutating,
+          onLateWriteSettled: (mode, outcome, writeId) =>
+            reconcileLateQdrantWrite(savedMemory.id, mode, outcome, writeId),
+        });
+        if (r.ok || r.error === "not_configured") {
+          if (r.ok) {
+            log.debug?.("qdrant.upsert.ok", { id: savedMemory.id, latencyMs: r.latencyMs });
+          }
+          return true;
+        }
+        if (signal.aborted) log.debug?.("qdrant.upsert.aborted", { id: savedMemory.id });
+        else if (r.error && r.error !== "not_configured")
+          log.warn?.("qdrant.upsert.fail", { id: savedMemory.id, error: r.error });
+        return false;
+      } catch (e) {
+        if (!signal.aborted) {
+          log.warn?.("qdrant.upsert.error", { id: savedMemory.id, error: String(e) });
+        }
+        return false;
+      }
+    },
+    { kind: "upsert", reembed: true }
+  );
 
   return savedMemory;
 }
@@ -523,8 +778,8 @@ export async function updateMemory(
     scheduleVectorUpsert(id, nextContent);
   }
 
-  // Best-effort Qdrant re-sync serialized per memory id, always reading the latest SQLite row
-  // when its turn runs so concurrent updates can never revert ownership to an older snapshot.
+  // Best-effort Qdrant re-sync detached from the PUT response path and serialized per memory id,
+  // reading the latest SQLite row when its turn runs and using bounded late-write reconciliation.
   const qdrantSyncNeeded =
     apiKeyIdChanged ||
     contentChanged ||
@@ -533,18 +788,38 @@ export async function updateMemory(
     updates.expiresAt !== undefined;
   if (qdrantSyncNeeded) {
     const shouldReembed = contentChanged || keyChanged;
-    await enqueueQdrantSync(id, async () => {
-      const latest = readLatestPointInput(id);
-      if (!latest) return;
-      try {
-        const r = await syncSemanticMemoryPoint(latest, { reembed: shouldReembed });
-        if (r.ok) log.debug?.("qdrant.sync.ok", { id, mode: r.mode, latencyMs: r.latencyMs });
-        else if (r.error && r.error !== "not_configured")
-          log.warn?.("qdrant.sync.fail", { id, error: r.error });
-      } catch (e) {
-        log.warn?.("qdrant.sync.error", { id, error: String(e) });
-      }
-    });
+    void enqueueQdrantSync(
+      id,
+      async (signal, effectiveReembed, markMutating) => {
+        const latest = _deletingMemoryIds.has(id) ? null : readLatestPointInput(id);
+        if (!latest || signal.aborted) return false;
+        try {
+          const r = await syncSemanticMemoryPoint(latest, {
+            reembed: effectiveReembed,
+            signal,
+            onWriteStarted: markMutating,
+            onLateWriteSettled: (mode, outcome, writeId) =>
+              reconcileLateQdrantWrite(id, mode, outcome, writeId),
+          });
+          if (r.ok || r.error === "not_configured") {
+            if (r.ok) {
+              log.debug?.("qdrant.sync.ok", { id, mode: r.mode, latencyMs: r.latencyMs });
+            }
+            return true;
+          }
+          if (signal.aborted) log.debug?.("qdrant.sync.aborted", { id });
+          else if (r.error && r.error !== "not_configured")
+            log.warn?.("qdrant.sync.fail", { id, error: r.error });
+          return false;
+        } catch (e) {
+          if (!signal.aborted) {
+            log.warn?.("qdrant.sync.error", { id, error: String(e) });
+          }
+          return false;
+        }
+      },
+      { kind: "upsert", reembed: shouldReembed }
+    );
   }
 
   return true;
@@ -558,42 +833,60 @@ export async function updateMemory(
 export async function deleteMemory(id: string): Promise<boolean> {
   if (!id || typeof id !== "string") return false;
 
-  // 1. Delete from sqlite-vec (best-effort — does not fail if vec not loaded)
-  const vec = getVectorStore();
-  if (vec) {
-    await vec.deleteVector(id).catch((e: unknown) =>
-      log.warn("memory.vec.delete.fail", {
-        id,
-        error: sanitizeErrorMessage(e instanceof Error ? e.message : String(e)),
-      })
+  _deletingMemoryIds.add(id);
+  try {
+    // 1. Delete from sqlite-vec (best-effort — does not fail if vec not loaded)
+    const vec = getVectorStore();
+    if (vec) {
+      await vec.deleteVector(id).catch((e: unknown) =>
+        log.warn("memory.vec.delete.fail", {
+          id,
+          error: sanitizeErrorMessage(e instanceof Error ? e.message : String(e)),
+        })
+      );
+    }
+
+    // 2. Delete from Qdrant (best-effort, aborting queued/preparatory upserts and waiting bounded
+    //    time for any already-sent mutating write before deleting)
+    await enqueueQdrantSync(
+      id,
+      async (signal) => {
+        const r = await deleteSemanticMemoryPoint(id, { signal }).catch((e: unknown) => {
+          log.warn("memory.qdrant.delete.fail", {
+            id,
+            error: sanitizeErrorMessage(e instanceof Error ? e.message : String(e)),
+          });
+          return null;
+        });
+        if (r && !r.ok && r.error && r.error !== "not_configured") {
+          log.warn("memory.qdrant.delete.fail", {
+            id,
+            error: sanitizeErrorMessage(r.error),
+          });
+        }
+        return Boolean(r?.ok);
+      },
+      { kind: "delete" }
     );
+
+    // 3. Delete from SQLite
+    const db = getDbInstance();
+    const stmt = db.prepare("DELETE FROM memories WHERE id = ?");
+    const result = stmt.run(id);
+
+    if (result.changes === 0) {
+      return false;
+    }
+
+    // Invalidate cache for this memory
+    invalidateMemoryCache(id);
+
+    log.info("memory.deleted", { id });
+
+    return true;
+  } finally {
+    _deletingMemoryIds.delete(id);
   }
-
-  // 2. Delete from Qdrant (best-effort, serialized after any in-flight syncs for this id)
-  await enqueueQdrantSync(id, async () => {
-    await deleteSemanticMemoryPoint(id).catch((e: unknown) =>
-      log.warn("memory.qdrant.delete.fail", {
-        id,
-        error: sanitizeErrorMessage(e instanceof Error ? e.message : String(e)),
-      })
-    );
-  });
-
-  // 3. Delete from SQLite
-  const db = getDbInstance();
-  const stmt = db.prepare("DELETE FROM memories WHERE id = ?");
-  const result = stmt.run(id);
-
-  if (result.changes === 0) {
-    return false;
-  }
-
-  // Invalidate cache for this memory
-  invalidateMemoryCache(id);
-
-  log.info("memory.deleted", { id });
-
-  return true;
 }
 
 /**

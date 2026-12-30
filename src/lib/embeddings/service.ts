@@ -129,6 +129,8 @@ export interface EmbeddingHandlerOptions {
    * (Memory, Qdrant, the model test) configure a `provider/model` and must get that model.
    */
   slashedComboNames?: boolean;
+  /** Optional abort signal to cancel upstream embedding fetches cleanly. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -230,7 +232,7 @@ export async function createEmbeddingResponse(
           settings,
           allCombos: allCombos as any,
           relayOptions: undefined,
-          signal: undefined,
+          signal: options.signal,
         });
       }
     } catch (err) {
@@ -665,6 +667,7 @@ export async function createEmbeddingResponse(
         connectionIdForProxy ||
         null,
       connectionProvider: credentialsProviderId,
+      signal: options.signal,
     });
 
   const result = connectionIdForProxy
@@ -701,6 +704,7 @@ export async function createEmbeddingResponse(
     noteEmbeddingNotFound(credentialsProviderId, resolvedModel, connectionIdForProxy);
   }
   if (
+    !options.signal?.aborted &&
     credentials &&
     "connectionId" in credentials &&
     typeof credentials.connectionId === "string" &&
