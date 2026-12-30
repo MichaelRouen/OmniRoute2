@@ -2377,7 +2377,8 @@
     "deepseek-search",
     "epochal-search",
     "fluence",
-    "atlara"
+    "atlara",
+    "rapid-mlx"
   ],
   "factsByProvider": {
     "nutrient": {
