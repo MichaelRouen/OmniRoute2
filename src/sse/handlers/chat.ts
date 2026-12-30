@@ -233,6 +233,7 @@ import {
   filterReasoningCombo,
 } from "./reasoningRouting";
 import { resolveAutoRoutingState } from "./autoRouting";
+import { applyPromptTagRouting } from "@omniroute/open-sse/services/promptTagRouting.ts";
 import {
   aliasedAutoRouteResolver,
   getChatEndpointMismatch,
@@ -1191,6 +1192,9 @@ async function handleAdmittedChat(
 
   // T05 — Task-Aware Smart Routing
   // Detect the semantic task type and optionally route to the optimal model
+  // The model the client admitted, captured before task-aware / web-search / reasoning
+  // rewrites: prompt-tag eligibility is decided on this value alone.
+  const admittedModelStr = modelStr;
   let resolvedModelStr = modelStr;
   if (getTaskRoutingConfig().enabled && !describeCall) {
     telemetry.startPhase("task-route");
@@ -1235,6 +1239,43 @@ async function handleAdmittedChat(
   reasoningDecision = reasoningRouting.reasoningDecision;
   requestRoutingTags = reasoningRouting.requestRoutingTags;
 
+  // Prompt-level combo tags (#20706): a leading `[tag]` on the newest user message
+  // that carries one selects the routing combo. Explicit model ids win, and a tag can
+  // never widen the API key's allowed combos. The whole block is opt-in and off by
+  // default, so an install that has not enabled the flag behaves exactly as before.
+  if (isFeatureFlagEnabled("PROMPT_TAG_ROUTING_ENABLED")) {
+    // An explicit reasoning rule is operator policy: it outranks a tag typed in the prompt,
+    // and both must not name different combos (dispatch and authorization would diverge).
+    const promptTagEligible = !reasoningDecision?.targetCombo;
+    if (promptTagEligible) {
+      const promptTag = applyPromptTagRouting(body, {
+        combos: (await getCombosCachedForChat()).map((candidate) => candidate.name),
+        allowedCombos: apiKeyInfo?.allowedCombos ?? null,
+        eligibleModel: admittedModelStr,
+      });
+      if (promptTag.combo) {
+        // Resolve the canonical combo name. This exact name is then used for combo
+        // resolution, authorization, `body.model` and the PROMPT-TAG log.
+        const promptTagCombo = await getCombo(promptTag.combo);
+        if (promptTagCombo && typeof promptTagCombo.name === "string") {
+          const promptTagComboName = promptTagCombo.name;
+          log.info("PROMPT-TAG", `[${promptTag.tag}] -> combo "${promptTagComboName}"`);
+          body = { ...promptTag.body, model: promptTagComboName };
+          resolvedModelStr = promptTagComboName;
+          // resolveChatCombo reads its routing object, not resolvedModelStr; keep the
+          // tag-resolved name there so dispatch, authorization and logs use one identity.
+          reasoningRouting.modelStr = promptTagComboName;
+        } else {
+          log.warn("PROMPT-TAG", `[${promptTag.tag}] resolved to missing combo "${promptTag.combo}"`);
+        }
+      } else if (promptTag.tag) {
+        log.debug("PROMPT-TAG", `[${promptTag.tag}] ignored (${promptTag.reason})`);
+      }
+    } else if (reasoningDecision?.targetCombo) {
+      log.debug("PROMPT-TAG", "tag not consulted: a reasoning rule already selected the combo");
+    }
+  }
+
   const autoRouting = await resolveAutoRoutingState(resolvedModelStr);
   if (autoRouting.response) return autoRouting.response;
 
@@ -1274,7 +1315,7 @@ async function handleAdmittedChat(
     if (judgeRefusal) return judgeRefusal;
     log.info(
       "CHAT",
-      `Combo "${modelStr}" [${combo.strategy || "priority"}] with ${combo.models.length} models`
+      `Combo "${resolvedModelStr}" [${combo.strategy || "priority"}] with ${combo.models.length} models`
     );
 
     // Pre-check function used by combo routing. A live-test marker may skip
